@@ -15,23 +15,23 @@ public class GameView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Random random = new Random();
 
-    // Screen
+    // Screen dimensions
     private static final float WIDTH = 360;
     private static final float HEIGHT = 640;
     private static final float GROUND = 600;
 
-    // Bird
+    // Bird settings
     private static final float BIRD_X = 90;
     private static final float RADIUS = 14;
 
     private float birdY = 300;
     private float velocity = 0;
 
-    // Physics
+    // Physics settings
     private static final float GRAVITY = 900;
     private static final float JUMP = -320;
 
-    // Pipes
+    // Pipe settings
     private static final float PIPE_WIDTH = 65;
     private static final float PIPE_GAP = 185;
     private static final float PIPE_SPEED = 125;
@@ -42,10 +42,15 @@ public class GameView extends View {
     private int score = 0;
     private int bestScore = 0;
 
-    // 0 = Ready, 1 = Playing, 2 = Game Over
-    private int state = 0;
+    // Game states
+    private static final int READY = 0;
+    private static final int PLAYING = 1;
+    private static final int GAME_OVER = 2;
+
+    private int state = READY;
     private long lastTime = 0;
 
+    // Represents a pair of pipes
     private static class Pipe {
 
         float x;
@@ -63,12 +68,13 @@ public class GameView extends View {
         resetGame();
     }
 
+    // Reset the game
     private void resetGame() {
 
         birdY = 300;
         velocity = 0;
         score = 0;
-        state = 0;
+        state = READY;
         lastTime = 0;
 
         pipes.clear();
@@ -77,6 +83,7 @@ public class GameView extends View {
         addPipe(610);
     }
 
+    // Generate a pipe with a random gap
     private void addPipe(float x) {
 
         float gapTop = 90 + random.nextFloat() * 230;
@@ -84,61 +91,72 @@ public class GameView extends View {
         pipes.add(new Pipe(x, gapTop));
     }
 
+    // Update game logic
     private void update(float dt) {
 
-        if (state != 1) {
+        if (state != PLAYING) {
             return;
         }
 
-        // Gravity
-        velocity += GRAVITY * dt;
-        birdY += velocity * dt;
+        // Apply gravity using GameRules
+        velocity = GameRules.updateVelocity(
+                velocity, GRAVITY, dt
+        );
 
-        // Ground and ceiling collision
-        if (birdY - RADIUS <= 0 ||
-                birdY + RADIUS >= GROUND) {
+        birdY = GameRules.updatePosition(
+                birdY, velocity, dt
+        );
+
+        // Check ground and ceiling collision
+        if (GameRules.boundaryCollision(
+                birdY, RADIUS, GROUND)) {
 
             gameOver();
             return;
         }
 
-        // Move pipes
+        // Update pipes
         for (Pipe pipe : pipes) {
 
             pipe.x -= PIPE_SPEED * dt;
 
-            boolean horizontalCollision =
-                    BIRD_X + RADIUS > pipe.x &&
-                            BIRD_X - RADIUS < pipe.x + PIPE_WIDTH;
-
-            boolean verticalCollision =
-                    birdY - RADIUS < pipe.gapTop ||
-                            birdY + RADIUS > pipe.gapTop + PIPE_GAP;
-
-            if (horizontalCollision && verticalCollision) {
+            // Check pipe collision
+            if (GameRules.pipeCollision(
+                    BIRD_X,
+                    birdY,
+                    RADIUS,
+                    pipe.x,
+                    PIPE_WIDTH,
+                    pipe.gapTop,
+                    PIPE_GAP)) {
 
                 gameOver();
                 return;
             }
 
-            // Score
-            if (!pipe.scored &&
-                    pipe.x + PIPE_WIDTH < BIRD_X - RADIUS) {
+            // Check if the bird passed the pipe
+            if (GameRules.shouldScore(
+                    pipe.x,
+                    PIPE_WIDTH,
+                    BIRD_X,
+                    RADIUS,
+                    pipe.scored)) {
 
                 pipe.scored = true;
                 score++;
+
                 bestScore = Math.max(bestScore, score);
             }
         }
 
-        // Remove old pipes
+        // Remove pipes outside the screen
         if (!pipes.isEmpty() &&
                 pipes.get(0).x + PIPE_WIDTH < 0) {
 
             pipes.remove(0);
         }
 
-        // Create new pipes
+        // Generate new pipes
         if (pipes.isEmpty()) {
 
             addPipe(WIDTH);
@@ -154,12 +172,14 @@ public class GameView extends View {
         }
     }
 
+    // End the game
     private void gameOver() {
 
-        state = 2;
+        state = GAME_OVER;
         bestScore = Math.max(bestScore, score);
     }
 
+    // Main rendering loop
     @Override
     protected void onDraw(Canvas canvas) {
 
@@ -184,14 +204,61 @@ public class GameView extends View {
                 getHeight() / HEIGHT
         );
 
-        // Sky
+        drawBackground(canvas);
+        drawPipes(canvas);
+        drawGround(canvas);
+        drawBird(canvas);
+
+        // Display current score
+        drawText(canvas, String.valueOf(score), 70, 38);
+
+        // Start screen
+        if (state == READY) {
+
+            drawText(canvas, "FLAPPY BIRD", 210, 32);
+            drawText(canvas, "Tap to Start", 250, 20);
+        }
+
+        // Game over screen
+        if (state == GAME_OVER) {
+
+            drawGameOver(canvas);
+        }
+
+        canvas.restore();
+
+        // Request the next frame
+        if (state == PLAYING) {
+
+            postInvalidateOnAnimation();
+        }
+    }
+
+    // Draw background
+    private void drawBackground(Canvas canvas) {
+
         canvas.drawColor(Color.rgb(118, 203, 213));
 
-        // Pipes
+        // Clouds
+        paint.setColor(Color.rgb(230, 247, 250));
+
+        canvas.drawOval(20, 100, 85, 125, paint);
+        canvas.drawOval(45, 85, 105, 125, paint);
+        canvas.drawOval(75, 105, 135, 125, paint);
+
+        canvas.drawOval(230, 160, 290, 185, paint);
+        canvas.drawOval(255, 145, 315, 185, paint);
+        canvas.drawOval(285, 165, 345, 185, paint);
+    }
+
+    // Draw pipes
+    private void drawPipes(Canvas canvas) {
+
         for (Pipe pipe : pipes) {
 
             paint.setColor(Color.rgb(65, 170, 55));
 
+            // Upper pipe
             canvas.drawRect(
                     pipe.x,
                     0,
@@ -200,6 +267,7 @@ public class GameView extends View {
                     paint
             );
 
+            // Lower pipe
             canvas.drawRect(
                     pipe.x,
                     pipe.gapTop + PIPE_GAP,
@@ -212,23 +280,26 @@ public class GameView extends View {
             paint.setColor(Color.rgb(40, 120, 35));
 
             canvas.drawRect(
-                    pipe.x - 4,
+                    pipe.x,
                     pipe.gapTop - 12,
-                    pipe.x + PIPE_WIDTH + 4,
+                    pipe.x + PIPE_WIDTH,
                     pipe.gapTop,
                     paint
             );
 
             canvas.drawRect(
-                    pipe.x - 4,
+                    pipe.x,
                     pipe.gapTop + PIPE_GAP,
-                    pipe.x + PIPE_WIDTH + 4,
+                    pipe.x + PIPE_WIDTH,
                     pipe.gapTop + PIPE_GAP + 12,
                     paint
             );
         }
+    }
 
-        // Ground
+    // Draw ground
+    private void drawGround(Canvas canvas) {
+
         paint.setColor(Color.rgb(220, 195, 130));
 
         canvas.drawRect(
@@ -239,6 +310,27 @@ public class GameView extends View {
 
         canvas.drawRect(
                 0, GROUND, WIDTH, GROUND + 6, paint
+        );
+    }
+
+    // Draw bird
+    private void drawBird(Canvas canvas) {
+
+        canvas.save();
+
+        // Rotate the bird according to its velocity
+        float rotation = Math.max(
+                -25,
+                Math.min(75, velocity * 0.1f)
+        );
+
+        canvas.rotate(rotation, BIRD_X, birdY);
+
+        // Bird outline
+        paint.setColor(Color.rgb(180, 120, 20));
+
+        canvas.drawCircle(
+                BIRD_X, birdY, RADIUS + 1, paint
         );
 
         // Bird body
@@ -263,13 +355,20 @@ public class GameView extends View {
         paint.setColor(Color.WHITE);
 
         canvas.drawCircle(
-                BIRD_X + 6, birdY - 5, 5, paint
+                BIRD_X + 6,
+                birdY - 5,
+                5,
+                paint
         );
 
+        // Pupil
         paint.setColor(Color.BLACK);
 
         canvas.drawCircle(
-                BIRD_X + 8, birdY - 5, 2, paint
+                BIRD_X + 8,
+                birdY - 5,
+                2,
+                paint
         );
 
         // Beak
@@ -283,48 +382,57 @@ public class GameView extends View {
                 paint
         );
 
-        // Score
-        drawText(canvas, String.valueOf(score), 70, 38);
-
-        // Start screen
-        if (state == 0) {
-
-            drawText(canvas, "FLAPPY BIRD", 210, 32);
-            drawText(canvas, "Tap to Start", 250, 20);
-        }
-
-        // Game over screen
-        if (state == 2) {
-
-            paint.setColor(Color.argb(150, 0, 0, 0));
-
-            canvas.drawRect(
-                    0, 0, WIDTH, HEIGHT, paint
-            );
-
-            drawText(canvas, "GAME OVER", 230, 32);
-            drawText(canvas, "Score: " + score, 280, 24);
-            drawText(canvas, "Best: " + bestScore, 315, 24);
-            drawText(canvas, "Tap to Restart", 370, 20);
-        }
-
         canvas.restore();
-
-        if (state == 1) {
-            postInvalidateOnAnimation();
-        }
     }
 
+    // Draw game over screen
+    private void drawGameOver(Canvas canvas) {
+
+        paint.setColor(Color.argb(150, 0, 0, 0));
+
+        canvas.drawRect(
+                0, 0, WIDTH, HEIGHT, paint
+        );
+
+        drawText(canvas, "GAME OVER", 230, 32);
+
+        drawText(
+                canvas,
+                "Score: " + score,
+                280,
+                24
+        );
+
+        drawText(
+                canvas,
+                "Best: " + bestScore,
+                315,
+                24
+        );
+
+        drawText(canvas, "Tap to Restart", 370, 20);
+    }
+
+    // Draw centered text
     private void drawText(
             Canvas canvas,
             String text,
             float y,
             float size) {
 
-        paint.setColor(Color.WHITE);
         paint.setTextSize(size);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setFakeBoldText(true);
+
+        // Text shadow
+        paint.setColor(Color.BLACK);
+
+        canvas.drawText(
+                text, WIDTH / 2 + 1, y + 2, paint
+        );
+
+        // Main text
+        paint.setColor(Color.WHITE);
 
         canvas.drawText(
                 text, WIDTH / 2, y, paint
@@ -333,21 +441,24 @@ public class GameView extends View {
         paint.setFakeBoldText(false);
     }
 
+    // Handle player input
     @Override
     public boolean onTouchEvent(MotionEvent event) {
 
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
 
-            if (state == 2) {
+            if (state == GAME_OVER) {
+
                 resetGame();
             }
 
-            if (state == 0) {
+            if (state == READY) {
 
-                state = 1;
+                state = PLAYING;
                 lastTime = 0;
             }
 
+            // Make the bird jump
             velocity = JUMP;
 
             performClick();
